@@ -22,6 +22,8 @@ from src.api.routes import (
     sources_router,
     subscribers_router,
     health_router,
+    sectors_router,
+    metrics_router,
 )
 from src.api.websocket.subscriptions import (
     router as websocket_router,
@@ -189,6 +191,8 @@ app.include_router(sources_router, prefix="/api/v1")
 app.include_router(subscribers_router, prefix="/api/v1")
 app.include_router(websocket_router, prefix="/api/v1")
 app.include_router(webhook_router, prefix="/api/v1")
+app.include_router(sectors_router, prefix="/api/v1")
+app.include_router(metrics_router, prefix="/api/v1")
 
 
 # Root endpoint
