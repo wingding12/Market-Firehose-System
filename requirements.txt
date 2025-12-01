@@ -1,0 +1,52 @@
+# Market Firehose System - Dependencies
+# Python 3.11+
+
+# Web Framework
+fastapi==0.109.2
+uvicorn[standard]==0.27.1
+python-multipart==0.0.9
+
+# Database
+asyncpg==0.29.0
+sqlalchemy[asyncio]==2.0.25
+alembic==1.13.1
+
+# Redis (Queue & Pub/Sub)
+redis==5.0.1
+aioredis==2.0.1
+
+# Data Processing
+pandas==2.2.0
+numpy==1.26.3
+pydantic==2.6.1
+pydantic-settings==2.1.0
+
+# LLM Integration
+openai==1.12.0
+tiktoken==0.6.0
+
+# HTTP Client
+aiohttp==3.9.3
+httpx==0.26.0
+feedparser==6.0.11
+
+# Utilities
+python-dotenv==1.0.1
+python-dateutil==2.8.2
+structlog==24.1.0
+tenacity==8.2.3
+
+# WebSocket
+websockets==12.0
+
+# Testing
+pytest==8.0.0
+pytest-asyncio==0.23.4
+pytest-cov==4.1.0
+httpx==0.26.0
+
+# Development
+black==24.1.1
+isort==5.13.2
+mypy==1.8.0
+
