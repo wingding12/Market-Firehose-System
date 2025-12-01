@@ -23,6 +23,14 @@ from src.api.routes import (
     subscribers_router,
     health_router,
 )
+from src.api.websocket.subscriptions import (
+    router as websocket_router,
+    init_websocket_manager,
+    close_websocket_manager,
+)
+from src.ingestion.webhook_adapter import webhook_router
+from src.queue.redis_queue import get_queue, close_queue
+from src.services.publisher import get_publisher, close_publisher
 
 # Setup logging
 setup_logging()
@@ -50,20 +58,35 @@ async def lifespan(app: FastAPI) -> AsyncGenerator:
     await init_db()
     logger.info("Database connection initialized")
     
-    # TODO: Initialize Redis connection
-    # TODO: Start background workers
+    # Initialize Redis queue
+    await get_queue()
+    logger.info("Redis queue initialized")
+    
+    # Initialize publisher
+    await get_publisher()
+    logger.info("Publisher initialized")
+    
+    # Initialize WebSocket manager
+    await init_websocket_manager()
+    logger.info("WebSocket manager initialized")
     
     yield
     
     # Shutdown
     logger.info("Shutting down Market Firehose System")
     
+    # Close WebSocket manager
+    await close_websocket_manager()
+    
+    # Close publisher
+    await close_publisher()
+    
+    # Close Redis queue
+    await close_queue()
+    
     # Close database
     await close_db()
-    logger.info("Database connection closed")
-    
-    # TODO: Close Redis connection
-    # TODO: Stop background workers
+    logger.info("Shutdown complete")
 
 
 # Create FastAPI application
@@ -164,6 +187,8 @@ app.include_router(health_router)
 app.include_router(articles_router, prefix="/api/v1")
 app.include_router(sources_router, prefix="/api/v1")
 app.include_router(subscribers_router, prefix="/api/v1")
+app.include_router(websocket_router, prefix="/api/v1")
+app.include_router(webhook_router, prefix="/api/v1")
 
 
 # Root endpoint
