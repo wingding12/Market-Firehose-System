@@ -1,0 +1,167 @@
+version: "3.8"
+
+# =============================================================================
+# PRODUCTION Docker Compose for Market Firehose System
+# =============================================================================
+# Usage:
+#   docker-compose -f docker-compose.prod.yml up -d
+#
+# Required environment variables in .env:
+#   - DB_PASSWORD
+#   - OPENAI_API_KEY
+# =============================================================================
+
+services:
+  # ==========================================================================
+  # PostgreSQL Database
+  # ==========================================================================
+  postgres:
+    image: postgres:16-alpine
+    container_name: firehose_postgres_prod
+    restart: always
+    environment:
+      POSTGRES_USER: firehose
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      POSTGRES_DB: market_firehose
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./src/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
+      - ./scripts/seed_sectors.sql:/docker-entrypoint-initdb.d/02-seed.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U firehose -d market_firehose"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - firehose_network
+    # Production: Consider using managed database (RDS, Cloud SQL)
+
+  # ==========================================================================
+  # Redis (Queue & Pub/Sub)
+  # ==========================================================================
+  redis:
+    image: redis:7-alpine
+    container_name: firehose_redis_prod
+    restart: always
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - firehose_network
+    # Production: Consider using managed Redis (ElastiCache, Memorystore)
+
+  # ==========================================================================
+  # API Server (FastAPI)
+  # ==========================================================================
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: firehose_api_prod
+    restart: always
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://firehose:${DB_PASSWORD}@postgres:5432/market_firehose
+      - DATABASE_POOL_SIZE=30
+      - DATABASE_MAX_OVERFLOW=10
+      - REDIS_URL=redis://redis:6379/0
+      - OPENAI_API_KEY=${OPENAI_API_KEY:?Set OPENAI_API_KEY in .env}
+      - OPENAI_MODEL=gpt-4o-mini
+      - LOG_LEVEL=INFO
+      - LOG_FORMAT=json
+      - API_WORKERS=4
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    networks:
+      - firehose_network
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 2G
+        reservations:
+          cpus: "0.5"
+          memory: 512M
+
+  # ==========================================================================
+  # Worker Pool (Background Processing)
+  # ==========================================================================
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: always
+    command: python -m src.queue.worker
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://firehose:${DB_PASSWORD}@postgres:5432/market_firehose
+      - DATABASE_POOL_SIZE=10
+      - REDIS_URL=redis://redis:6379/0
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - OPENAI_MODEL=gpt-4o-mini
+      - WORKER_CONCURRENCY=10
+      - BATCH_SIZE=20
+      - MAX_RETRIES=3
+      - LOG_LEVEL=INFO
+      - LOG_FORMAT=json
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - firehose_network
+    deploy:
+      mode: replicated
+      replicas: 3
+      resources:
+        limits:
+          cpus: "1"
+          memory: 1G
+        reservations:
+          cpus: "0.25"
+          memory: 256M
+
+  # ==========================================================================
+  # Nginx Reverse Proxy (Optional)
+  # ==========================================================================
+  nginx:
+    image: nginx:alpine
+    container_name: firehose_nginx_prod
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - api
+    networks:
+      - firehose_network
+    profiles:
+      - with-nginx
+
+networks:
+  firehose_network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
